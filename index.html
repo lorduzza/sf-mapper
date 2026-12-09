@@ -49,6 +49,7 @@ label.f{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--mu
 .in{height:40px;border-radius:7px;border:1px solid var(--ln);background:var(--bg);padding:0 8px;font-size:16px;width:100%}
 .in:focus,.b:focus-visible{outline:2px solid var(--ac);outline-offset:-1px}
 .brow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) 64px 44px;gap:6px;margin-bottom:6px;align-items:center}.bh{font-size:12px;color:var(--mu);margin:8px 0 2px}
+.refbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 6px 6px 10px;margin-bottom:10px;border:1px dashed #4cc9f0;border-radius:8px;color:#4cc9f0;font-size:13px}
 .al{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}.al .b{padding:0 6px}
 .pad{display:grid;grid-template-columns:repeat(3,44px);gap:4px;justify-content:center;margin:8px 0}
 .chk{display:flex;align-items:center;gap:10px;min-height:38px;cursor:pointer}
@@ -316,6 +317,8 @@ function render(){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);if(!S
   for(const it of items()){const p=it.poly(),c=colorOf(it),on=sel&&sel.uid===it.uid;poly(p);
     ctx.fillStyle=c+(S.mode==='looks'?(on?'38':'1c'):(on?'55':'33'));ctx.fill();ctx.lineWidth=on?2.5:1.25;ctx.strokeStyle=on?'#ff6b2c':c;ctx.stroke();
     if(S.names||on){let t=it.name();if(lockApplies()&&it.locked())t='🔒 '+t;if(it.rot&&Math.abs(it.rot())>1e-3)t+=' ↻'+Math.round(it.rot()*180/Math.PI)+'°';label(t,p,on?'#fff':c,on)}}
+  {const rb=refBox();if(rb){const[ra,rc]=toS(rb.x,rb.y);ctx.strokeStyle='#4cc9f0';ctx.lineWidth=1.5;ctx.setLineDash([8,5]);ctx.strokeRect(ra-6,rc-6,rb.w*v.z+12,rb.h*v.z+12);ctx.setLineDash([]);
+    const[cx,cy]=toS(rb.x+rb.w/2,rb.y+rb.h/2);ctx.beginPath();ctx.moveTo(cx-8,cy);ctx.lineTo(cx+8,cy);ctx.moveTo(cx,cy-8);ctx.lineTo(cx,cy+8);ctx.stroke();ctx.font='600 12px system-ui';ctx.textAlign='left';ctx.textBaseline='bottom';ctx.fillStyle='#4cc9f0';ctx.fillText('★ Referencia',ra-6,rc-10)}}
   if(S.extra.size){ctx.lineWidth=2.5;ctx.strokeStyle='#ff6b2c';for(const it of selItems()){poly(it.poly());ctx.stroke()}
     const gb=bbox(selItems().flatMap(i=>i.poly())),[ga,gc]=toS(gb.x,gb.y);ctx.setLineDash([6,4]);ctx.lineWidth=1;ctx.strokeRect(ga-4,gc-4,gb.w*v.z+8,gb.h*v.z+8);ctx.setLineDash([])}
   if(drag&&drag.type==='marq'&&drag.on&&drag.c){const[a1,b1]=toS(drag.s.x,drag.s.y),[a2,b2]=toS(drag.c.x,drag.c.y);ctx.fillStyle='rgba(255,107,44,.12)';ctx.fillRect(Math.min(a1,a2),Math.min(b1,b2),Math.abs(a2-a1),Math.abs(b2-b1));
@@ -340,12 +343,12 @@ function hitItem(w){const its=items(),z=V().z,tol=6/z,sel=selItem();
     if((yi>w.y)!==(yj>w.y)&&w.x<(xj-xi)*(w.y-yi)/(yj-yi)+xi)c=!c}if(c)return true;const b=bbox(p);
     return w.x>=b.x-tol&&w.x<=b.x+b.w+tol&&w.y>=b.y-tol&&w.y<=b.y+b.h+tol&&(b.w*z<12||b.h*z<12)};
   if(sel&&inside(sel))return sel;for(let k=its.length-1;k>=0;k--)if(inside(its[k]))return its[k];return null}
-function edgesFor(it){const ex=[],ey=[],skip=it instanceof Set?it:new Set([it.uid]);for(const o of items()){if(skip.has(o.uid))continue;const b=bbox(o.poly());ex.push(b.x,b.x+b.w);ey.push(b.y,b.y+b.h)}
-  if(S.mode==='looks')for(const o of backdrop()){const b=bbox(o.poly());ex.push(b.x,b.x+b.w);ey.push(b.y,b.y+b.h)}
-  const f=frame();if(f){ex.push(f.x,f.x+f.w);ey.push(f.y,f.y+f.h)}return{x:ex,y:ey}}
-function snapAdj(vals,cands,axis){const thr=10/V().z;let best=null;
-  if(S.edge)for(const c of cands)for(const v of vals){const d=c-v;if(Math.abs(d)<thr&&(best===null||Math.abs(d)<Math.abs(best)))best=d}
-  if(best!==null){guide[axis].push(vals[0]+best);return best}
+function edgesFor(it){const ex=[],ey=[],skip=it instanceof Set?it:new Set([it.uid]);const add=b=>{ex.push(b.x,b.x+b.w,b.x+b.w/2);ey.push(b.y,b.y+b.h,b.y+b.h/2)};for(const o of items()){if(skip.has(o.uid))continue;add(bbox(o.poly()))}
+  if(S.mode==='looks')for(const o of backdrop())add(bbox(o.poly()));const rb=refBox(skip);if(rb)add(rb);
+  const f=frame();if(f)add(f);return{x:ex,y:ey}}
+function snapAdj(vals,cands,axis){const thr=10/V().z;let best=null,bc=0;
+  if(S.edge)for(const c of cands)for(const v of vals){const d=c-v;if(Math.abs(d)<thr&&(best===null||Math.abs(d)<Math.abs(best))){best=d;bc=c}}
+  if(best!==null){guide[axis].push(bc);return best}
   if(S.grid>0){const v=vals[0];return Math.round(v/S.grid)*S.grid-v}return 0}
 function fitBox(b,pad){const W=wrap.clientWidth,H=wrap.clientHeight,v=V(),z=Math.min((W-(pad||120))/(b.w||1),(H-(pad||120))/(b.h||1));v.z=Math.min(20,z);v.x=b.x+b.w/2-W/2/v.z;v.y=b.y+b.h/2-H/2/v.z;render()}
 function startMove(hit,w,p){const grp=selItems().filter(canEdit);const its=grp.some(i=>i.uid===hit.uid)?grp:[hit];
@@ -382,7 +385,7 @@ cv.onpointermove=e=>{const p=pt(e);if(S.doc){const w=toW(p.x,p.y);$('#stXY').tex
   if(!drag.changed&&Math.hypot(p.x-drag.sp.x,p.y-drag.sp.y)<6)return;
   if(!drag.changed){pushUndo(drag.pre);drag.changed=true;if(drag.type==='move'&&!drag.its.some(i=>i.uid===S.sel)){S.sel=drag.hit;ui()}}
   guide={x:[],y:[]};const b=drag.b,dx=w.x-drag.s.x,dy=w.y-drag.s.y;
-  if(drag.type==='move'){let x=b.x+dx,y=b.y+dy;x+=snapAdj([x,x+b.w],drag.e.x,'x');y+=snapAdj([y,y+b.h],drag.e.y,'y');const DX=x-b.x,DY=y-b.y;
+  if(drag.type==='move'){let x=b.x+dx,y=b.y+dy;x+=snapAdj([x,x+b.w,x+b.w/2],drag.e.x,'x');y+=snapAdj([y,y+b.h,y+b.h/2],drag.e.y,'y');const DX=x-b.x,DY=y-b.y;
     drag.its.forEach((it,k)=>{it.restore(drag.o[k]);const c=drag.bs[k];it.setRect({x:c.x+DX,y:c.y+DY,w:c.w,h:c.h})});render();inspNums();return}
   const h=drag.h;let x0=b.x,x1=b.x+b.w,y0=b.y,y1=b.y+b.h;
   if(h.l){x0+=dx;x0+=snapAdj([x0],drag.e.x,'x')}if(h.r){x1+=dx;x1+=snapAdj([x1],drag.e.x,'x')}
@@ -579,7 +582,7 @@ function openCtx(hit,q){const m=$('#ctx'),r=cv.getBoundingClientRect();let h='';
     if(!many)h+=hit.kind==='focal'?'<button data-a="dupFocal">Duplicar</button><button data-a="delSel">Borrar</button>':'<button data-a="dupSlice">Duplicar</button><button data-a="delSlice">Borrar</button>';
     else h+='<button data-a="delMany">Borrar todos</button>';
     if(lockApplies())h+=`<button data-a="ctxLock">${hit.locked()?'Desbloquear':'Bloquear'}</button>`;
-    h+='<button data-a="ctxZoom">Acercar a esto</button>'}
+    h+='<button data-a="ctxRef">★ Usar como referencia</button><button data-a="ctxZoom">Acercar a esto</button>'}
   else h+='<b>Lienzo</b><button data-a="selAll">Seleccionar todo</button><button data-a="ctxFit">Ajustar vista</button>'+(S.mode==='input'?'<button data-a="pack">Acomodar automático</button>':'');
   m.innerHTML=h;m.hidden=false;const x=Math.min(r.left+q.x,innerWidth-m.offsetWidth-8),y=Math.min(r.top+q.y,innerHeight-m.offsetHeight-8);m.style.left=x+'px';m.style.top=y+'px';render()}
 function openHelp(){modal(`<h2>Gestos</h2><div class="gh">
@@ -595,11 +598,17 @@ function openHelp(){modal(`<h2>Gestos</h2><div class="gh">
   <b>Toque con 3 dedos</b><span>Rehacer</span></div>
   <p class="note">Basado en los gestos de Procreate y apps de diseño. Con mouse: clic derecho o rueda para desplazar.</p>
   <div class="acts"><button class="b pri" data-a="closeModal">Entendido</button></div>`)}
+/* ---------- grupo de referencia ---------- */
+function refItems(){if(!S.ref||S.ref.mode!==S.mode)return[];const all=S.mode==='looks'?items().concat(backdrop()):items();return all.filter(i=>S.ref.uids.includes(i.uid))}
+function refBox(skip){const r=refItems().filter(i=>!(skip&&skip.has(i.uid)));return r.length?bbox(r.flatMap(i=>i.poly())):null}
+function setRef(){const g=selItems();if(!g.length)return;S.ref={mode:S.mode,uids:g.map(i=>i.uid)};S.alT='r';S.sel=null;ui();render();toast('Referencia fijada ('+g.length+'). Ahora selecciona lo que quieres alinear.')}
+function clearRef(){S.ref=null;ui();render()}
 /* ---------- alinear / pegar ---------- */
-function alTargets(){const o=[],it=selItem();const f=frame();if(f)o.push({k:'f',n:S.mode==='input'?'Composición':'Salida',b:f});
+function alTargets(){const o=[],it=selItem();const rb=refBox(new Set([S.sel,...S.extra]));if(rb)o.push({k:'r',n:'★ Referencia ('+refItems().length+')',b:rb});const f=frame();if(f)o.push({k:'f',n:S.mode==='input'?'Composición':'Salida',b:f});
   if(S.mode==='looks')for(const x of backdrop())o.push({k:'s:'+x.uid,n:'Pantalla · '+x.name(),b:bbox(x.poly())});
   for(const x of items())if(!(x.uid===S.sel||S.extra.has(x.uid)))o.push({k:'i:'+x.uid,n:(x.kind==='focal'?'Focal · ':'')+x.name(),b:bbox(x.poly())});return o}
 function alTarget(){const o=alTargets();return o.find(t=>t.k===S.alT)||o[0]||null}
+const alBtns=()=>`<div class="al"><button class="b" data-al="l">⇤ Izq</button><button class="b" data-al="cx">Centrar ↔</button><button class="b" data-al="r">Der ⇥</button><button class="b" data-al="t">⤒ Arriba</button><button class="b" data-al="cy">Centrar ↕</button><button class="b" data-al="b">Abajo ⤓</button></div>`;
 function align(m){const its=selItems().filter(canEdit),t=alTarget();if(!its.length||!t)return;const it={setRect(r){const d={x:r.x-b.x,y:r.y-b.y};for(const i of its){const c=bbox(i.poly());i.setRect({x:c.x+d.x,y:c.y+d.y,w:c.w,h:c.h})}}},b=bbox(its.flatMap(i=>i.poly())),T=t.b;let x=b.x,y=b.y;
   if(m==='l')x=T.x;if(m==='r')x=T.x+T.w-b.w;if(m==='cx')x=T.x+T.w/2-b.w/2;if(m==='t')y=T.y;if(m==='b')y=T.y+T.h-b.h;if(m==='cy')y=T.y+T.h/2-b.h/2;
   if(m==='pl'){x=T.x-b.w;y=T.y}if(m==='pr'){x=T.x+T.w;y=T.y}if(m==='pt'){x=T.x;y=T.y-b.h}if(m==='pb'){x=T.x;y=T.y+T.h}
@@ -664,7 +673,7 @@ function calc(str){const s=String(str).replace(/\s+/g,'').replace(/[x×X]/g,'*')
 document.addEventListener('focusin',e=>{const t=e.target;if(t.dataset&&t.dataset.math!=null){t.dataset.prev=t.value;setTimeout(()=>t.select(),0)}});
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||t.dataset.math==null)return;const v=calc(t.value);
   if(v===null){toast('Operación no válida: '+t.value);t.value=t.dataset.prev||'';e.stopImmediatePropagation();return}t.value=fmt(v);t.dataset.prev=t.value},true);
-function insp(){const it=selItem();let h='';
+function insp(){const it=selItem();let h='';const rn=refItems().length;if(rn)h+=`<div class="refbar"><span>★ Referencia: ${rn} ${rn>1?'slices':'slice'}</span><button class="b" data-a="clearRef">Quitar</button></div>`;
   if(!it){if(S.mode==='looks'&&curLook()){const l=curLook();
       h+=`<h3>Look</h3><label class="f">Nombre<input class="in" id="lkName" value="${esc(l.getAttribute('name'))}"></label>
       <h3>Tamaño del contenido</h3><div class="g2">${num('lkX','X',l.getAttribute('x'))}${num('lkY','Y',l.getAttribute('y'))}</div>
@@ -683,9 +692,9 @@ function insp(){const it=selItem();let h='';
     <div class="pad"><span></span><button class="b" data-n="0,-1">↑</button><span></span><button class="b" data-n="-1,0">←</button><span></span><button class="b" data-n="1,0">→</button><span></span><button class="b" data-n="0,1">↓</button><span></span></div>
     <h3>Alinear entre ellos</h3><div class="al"><button class="b" data-ga="l">⇤ Izq</button><button class="b" data-ga="cx">Centro</button><button class="b" data-ga="r">Der ⇥</button><button class="b" data-ga="t">⤒ Arriba</button><button class="b" data-ga="cy">Medio</button><button class="b" data-ga="b">Abajo ⤓</button></div>
     <div class="al" style="grid-template-columns:1fr 1fr"><button class="b" data-ga="row">En fila →</button><button class="b" data-ga="col">En columna ↓</button></div>
-    ${ts.length?`<h3>Mover el grupo junto a</h3><select class="in" id="alT">${ts.map(t=>`<option value="${esc(t.k)}" ${t.k===S.alT?'selected':''}>${esc(t.n)}</option>`).join('')}</select>
-    <div class="al"><button class="b" data-al="l">⇤ Izq</button><button class="b" data-al="cx">Centro</button><button class="b" data-al="r">Der ⇥</button><button class="b" data-al="t">⤒ Arriba</button><button class="b" data-al="cy">Medio</button><button class="b" data-al="b">Abajo ⤓</button>
-    <button class="b" data-al="pl">← Pegar</button><button class="b" data-al="pr">Pegar →</button><button class="b" data-al="pb">Pegar ↓</button></div>`:''}
+    ${ts.length?`<h3>Alinear el grupo completo con</h3><p class="note">Se mueve todo junto: los espacios entre slices no cambian.</p><select class="in" id="alT">${ts.map(t=>`<option value="${esc(t.k)}" ${t.k===S.alT?'selected':''}>${esc(t.n)}</option>`).join('')}</select>
+    ${alBtns()}<div class="al"><button class="b" data-al="pl">← Pegar</button><button class="b" data-al="pr">Pegar →</button><button class="b" data-al="pb">Pegar ↓</button></div>`:''}
+    <div class="acts"><button class="b" data-a="setRef">★ Usar como referencia</button></div>
     <div class="acts"><button class="b" data-a="delMany">Borrar ${g.length}</button></div>`}
   else{const b=bbox(it.poly()),dis=!canEdit(it);
     h+=`<h3>${it.kind==='focal'?'Focal':'Slice'}</h3><label class="f">Nombre<input class="in" id="iName" value="${esc(it.name())}"></label>
@@ -697,9 +706,9 @@ function insp(){const it=selItem();let h='';
     if(lockApplies())h+=`<label class="chk"><input type="checkbox" id="iLock" ${it.locked()?'checked':''}>Bloqueado</label>`;
     const ts=alTargets();if(!ts.some(t=>t.k===S.alT))S.alT=ts[0]?ts[0].k:null;
     if(ts.length)h+=`<h3>Alinear con</h3><select class="in" id="alT">${ts.map(t=>`<option value="${esc(t.k)}" ${t.k===S.alT?'selected':''}>${esc(t.n)}</option>`).join('')}</select>
-    <div class="al"><button class="b" data-al="l" title="Izquierda">⇤ Izq</button><button class="b" data-al="cx" title="Centro horizontal">Centro</button><button class="b" data-al="r" title="Derecha">Der ⇥</button>
-    <button class="b" data-al="t" title="Arriba">⤒ Arriba</button><button class="b" data-al="cy" title="Centro vertical">Medio</button><button class="b" data-al="b" title="Abajo">Abajo ⤓</button></div>
+    ${alBtns()}
     <h3>Pegar junto a</h3><div class="al"><button class="b" data-al="pl">← Izq</button><button class="b" data-al="pr">Der →</button><button class="b" data-al="pt">↑ Arriba</button><button class="b" data-al="pb">↓ Abajo</button></div>`;
+    h+='<div class="acts"><button class="b" data-a="setRef">★ Usar como referencia</button></div>';
     if(it.kind!=='focal')h+='<div class="acts"><button class="b" data-a="dupSlice">Duplicar</button><button class="b" data-a="delSlice">Borrar slice</button></div>';
     if(it.kind==='focal'){const f=kid(it.el,'focal');if(f){const sel=(a,opts)=>`<label class="f">${a}<select class="in" data-fa="${a}">${opts.map(v=>`<option ${String(v)===f.getAttribute(a)?'selected':''}>${v}</option>`).join('')}</select></label>`;
       h+=`<h3>Opciones del focal</h3><div class="g2">${sel('flip',[0,1,2,3])}${sel('distribution',[0,1,2,3])}</div>`
@@ -716,7 +725,7 @@ function refUI(){const c=$('#refC');if(!c)return;const r=S.refs[S.mode];
     <div class="acts"><button class="b" data-a="refLoad">Cambiar</button><button class="b" data-a="refDel">Quitar</button></div>`
     :`<p class="note">Solo para guiarte. No se guarda en el .flow.</p><button class="b" data-a="refLoad">Cargar imagen</button>`}
 function inspNums(){const it=selItem();if(!it)return;const b=bbox(it.poly());for(const[k,v]of[['iX',b.x],['iY',b.y],['iW',b.w],['iH',b.h]]){const el=$('#'+k);if(el&&document.activeElement!==el)el.value=fmt(v)}}
-const ACT={delMany,selAll:selectAll,ctxFit:()=>{closeCtx();fit()},ctxZoom:()=>{closeCtx();const g=selItems();if(g.length)fitBox(bbox(g.flatMap(i=>i.poly())))},ctxLock:()=>{closeCtx();const its=selItems();pushUndo();const lock=!its[0].locked();for(const i of its)lock?i.el.setAttribute('locked','1'):i.el.removeAttribute('locked');commit()},help:openHelp,batch:openBatch,doBatch,bAdd:()=>$('#bRows').insertAdjacentHTML('beforeend',bRow('Slice',1920,1080,1)),bDel:null,pack:openPack,doPack,packComp,fitComp:()=>{const its=items(),b=bbox(its.flatMap(i=>i.poly()));setComp(Math.round(b.x+b.w),Math.round(b.y+b.h));fit()},newProj:openNew,doNew,newSlice:openNewSlice,doNewSlice,dupSlice,delSlice,newScreen,delScreen,closeModal,doSave,copyNow,copyFlow:()=>openCopy('flow'),copyAO:()=>openCopy('ao'),aoOpen:()=>$('#fFlow').click(),aoDrop:()=>{S.ao=null;S.aoName='';S.aoMap=new Map();ui();toast('Resolume .xml quitado')},newLook,dupLook,delLook,newFocal,dupFocal,delSel,refLoad:()=>$('#fImg').click(),refDel:()=>{delete S.refs[S.mode];S.refMove=false;ui();render()}};
+const ACT={setRef,clearRef,ctxRef:()=>{closeCtx();setRef()},delMany,selAll:selectAll,ctxFit:()=>{closeCtx();fit()},ctxZoom:()=>{closeCtx();const g=selItems();if(g.length)fitBox(bbox(g.flatMap(i=>i.poly())))},ctxLock:()=>{closeCtx();const its=selItems();pushUndo();const lock=!its[0].locked();for(const i of its)lock?i.el.setAttribute('locked','1'):i.el.removeAttribute('locked');commit()},help:openHelp,batch:openBatch,doBatch,bAdd:()=>$('#bRows').insertAdjacentHTML('beforeend',bRow('Slice',1920,1080,1)),bDel:null,pack:openPack,doPack,packComp,fitComp:()=>{const its=items(),b=bbox(its.flatMap(i=>i.poly()));setComp(Math.round(b.x+b.w),Math.round(b.y+b.h));fit()},newProj:openNew,doNew,newSlice:openNewSlice,doNewSlice,dupSlice,delSlice,newScreen,delScreen,closeModal,doSave,copyNow,copyFlow:()=>openCopy('flow'),copyAO:()=>openCopy('ao'),aoOpen:()=>$('#fFlow').click(),aoDrop:()=>{S.ao=null;S.aoName='';S.aoMap=new Map();ui();toast('Resolume .xml quitado')},newLook,dupLook,delLook,newFocal,dupFocal,delSel,refLoad:()=>$('#fImg').click(),refDel:()=>{delete S.refs[S.mode];S.refMove=false;ui();render()}};
 document.addEventListener('click',e=>{const t=e.target.closest('[data-a],[data-n],[data-al],[data-ga],.row');if(!t)return;if(t.dataset.a==='bDel'){t.closest('.brow').remove();return}if(t.dataset.a){if(t.closest('#ctx'))closeCtx();ACT[t.dataset.a]();return}if(!S.doc)return;
   if(t.dataset.a)ACT[t.dataset.a]();
   else if(t.dataset.al)align(t.dataset.al);
@@ -745,7 +754,7 @@ document.addEventListener('change',e=>{const t=e.target,it=selItem();if(!S.doc)r
 document.addEventListener('input',e=>{const r=S.refs[S.mode];if(e.target.id==='rOp'&&r){r.op=+e.target.value;render()}});
 ui();resize();
 if('serviceWorker'in navigator&&location.protocol==='https:'&&!window.claude){navigator.serviceWorker.register('sw.js').catch(()=>{})}
-window.SFM={S,serialize,loadDoc,items,fit,render,offset};
+window.SFM={S,serialize,loadDoc,items,fit,render,offset,ui,setRef,align,selItems};
 }
 </script>
 </body>
