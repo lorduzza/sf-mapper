@@ -419,7 +419,7 @@ function openNew(){let ass='';try{ass=localStorage.getItem('sfm.ass')||''}catch(
   <p class="note">Se crea un .flow y un .xml de Advanced Output vacíos, con una screen. Agrega slices con “+ Slice”. Nada se guarda hasta que presiones Guardar.</p>
   <div class="acts"><button class="b" data-a="closeModal">Cancelar</button><button class="b pri" data-a="doNew">Crear</button></div>`)}
 function doNew(){if(S.doc&&S.dirty&&!$('#npName').dataset.ok){$('#npName').dataset.ok=1;toast('Tienes cambios sin guardar. Toca Crear otra vez para descartarlos.');return}
-  const name=cleanName($('#npName').value)||'Proyecto',cw=+$('#npCW').value,ch=+$('#npCH').value,ow=+$('#npOW').value,oh=+$('#npOH').value,ass=$('#npAss').value.trim();
+  const name=cleanName($('#npName').value)||'Proyecto',cw=calc($('#npCW').value),ch=calc($('#npCH').value),ow=calc($('#npOW').value),oh=calc($('#npOH').value),ass=$('#npAss').value.trim();
   if(!(cw>0&&ch>0&&ow>0&&oh>0)){toast('Medidas inválidas');return}try{localStorage.setItem('sfm.ass',ass)}catch(e){}
   const su=String(Date.now()),N='\r\n';
   const flow='<?xml version="1.0" encoding="UTF-8"?>'+N+N+'<StageFlow version="1.6.0.1136">'+N+`  <assFile name="${esc(ass)}" x="${fmt(cw)}" y="${fmt(ch)}"/>`+N+'  <arenaScreens>'+N+`    <screen name="Screen 1" uid="${su}" folded="1">`+N+'    </screen>'+N+'  </arenaScreens>'+N+'  <looks>'+N+'  </looks>'+N+'</StageFlow>'+N;
@@ -457,7 +457,7 @@ function openNewSlice(){const sc=curScreen();if(!sc){toast('Primero crea una scr
   <div class="g2" style="margin-top:8px">${num('nsW','Ancho (px)',1920)}${num('nsH','Alto (px)',1080)}</div>
   <p class="note">Se crea en Input, Output y Stage con esa medida. Luego lo acomodas en cada vista.${S.ao&&aoScreen(sc.getAttribute('uid'))?' También se agrega al .xml de Resolume.':' <b style="color:#ffb703">Sin el .xml de Resolume abierto, el slice solo existirá en el .flow.</b>'}</p>
   <div class="acts"><button class="b" data-a="closeModal">Cancelar</button><button class="b pri" data-a="doNewSlice">Crear</button></div>`)}
-function doNewSlice(){const sc=curScreen(),name=$('#nsName').value.trim()||'Slice',w=parseFloat($('#nsW').value),h=parseFloat($('#nsH').value);if(!(w>0&&h>0)){toast('Medidas inválidas');return}
+function doNewSlice(){const sc=curScreen(),name=$('#nsName').value.trim()||'Slice',w=calc($('#nsW').value),h=calc($('#nsH').value);if(!(w>0&&h>0)){toast('Medidas inválidas');return}
   closeModal();pushUndo();const uid=newSliceUid(),c=comp(),iy=bottomOf('inputPath',sc),ir={x:0,y:iy+h>c.h?0:iy,w,h},or={x:0,y:bottomOf('outputPath',sc),w,h},st=rightOfStage(sc),sr={x:st.x,y:st.y,w,h};
   const n=buildSlice(name,uid,ir,or,sr);appendKid(sc,n);const inAO=aoAddSlice(sc.getAttribute('uid'),uid,name,ir,or);S.sel=uid;commit();toast('Slice creado'+(inAO?' (.flow + Resolume)':' (solo .flow)'))}
 function dupSlice(){const it=selItem();if(!it||it.kind==='focal')return;const sl=it.el,sc=sl.parentNode;pushUndo();const uid=newSliceUid(),n=sl.cloneNode(true);
@@ -535,7 +535,17 @@ function ui(){const L=$('#left'),R=$('#right');
 function aoBox(){if(!S.ao)return`<h3>Resolume (Advanced Output)</h3><p class="note">Abre también el .xml del preset de Advanced Output para que los cambios de Input/Output se guarden en Resolume y en StageFlow al mismo tiempo.</p><button class="b" data-a="aoOpen">Abrir .xml de Resolume</button>`;
   const c=aoCheck();return`<h3>Resolume (Advanced Output)</h3><p class="note" style="overflow-wrap:anywhere"><b style="color:var(--ink)">${esc(S.aoName)}</b><br>${c.linked} de ${c.total} slices vinculados</p>
   <div class="acts"><button class="b" data-a="aoOpen">Cambiar .xml</button><button class="b" data-a="aoDrop">Quitar</button></div>`}
-function num(id,label,val,dis){return`<label class="f">${label}<input class="in" id="${id}" type="number" step="any" inputmode="decimal" value="${val}" ${dis?'disabled':''}></label>`}
+function num(id,label,val,dis){return`<label class="f">${label}<input class="in" id="${id}" type="text" inputmode="text" enterkeyhint="done" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-math value="${val}" ${dis?'disabled':''}></label>`}
+/* operaciones en las casillas: 128*4, 1920/2, (256+32)x3 */
+function calc(str){const s=String(str).replace(/\s+/g,'').replace(/[x×X]/g,'*').replace(/÷/g,'/').replace(/,/g,'.');if(!s)return null;let i=0;
+  const atom=()=>{if(s[i]==='('){i++;const v=add();if(s[i++]!==')')throw 0;return v}if(s[i]==='-'){i++;return-atom()}if(s[i]==='+'){i++;return atom()}
+    const m=/^(\d+\.?\d*|\.\d+)/.exec(s.slice(i));if(!m)throw 0;i+=m[0].length;return parseFloat(m[0])};
+  const mul=()=>{let v=atom();while(s[i]==='*'||s[i]==='/'){const o=s[i++],r=atom();v=o==='*'?v*r:v/r}return v};
+  const add=()=>{let v=mul();while(s[i]==='+'||s[i]==='-'){const o=s[i++],r=mul();v=o==='+'?v+r:v-r}return v};
+  try{const v=add();return i===s.length&&isFinite(v)?v:null}catch(e){return null}}
+document.addEventListener('focusin',e=>{const t=e.target;if(t.dataset&&t.dataset.math!=null){t.dataset.prev=t.value;setTimeout(()=>t.select(),0)}});
+document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||t.dataset.math==null)return;const v=calc(t.value);
+  if(v===null){toast('Operación no válida: '+t.value);t.value=t.dataset.prev||'';e.stopImmediatePropagation();return}t.value=fmt(v);t.dataset.prev=t.value},true);
 function insp(){const it=selItem();let h='';
   if(!it){if(S.mode==='looks'&&curLook()){const l=curLook();
       h+=`<h3>Look</h3><label class="f">Nombre<input class="in" id="lkName" value="${esc(l.getAttribute('name'))}"></label>
