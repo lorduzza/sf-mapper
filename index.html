@@ -48,6 +48,7 @@ footer b{color:var(--ink);font-weight:500}
 label.f{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--mu)}
 .in{height:40px;border-radius:7px;border:1px solid var(--ln);background:var(--bg);padding:0 8px;font-size:16px;width:100%}
 .in:focus,.b:focus-visible{outline:2px solid var(--ac);outline-offset:-1px}
+.brow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) 64px 44px;gap:6px;margin-bottom:6px;align-items:center}.bh{font-size:12px;color:var(--mu);margin:8px 0 2px}
 .al{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}.al .b{padding:0 6px}
 .pad{display:grid;grid-template-columns:repeat(3,44px);gap:4px;justify-content:center;margin:8px 0}
 .chk{display:flex;align-items:center;gap:10px;min-height:38px;cursor:pointer}
@@ -457,9 +458,49 @@ function openNewSlice(){const sc=curScreen();if(!sc){toast('Primero crea una scr
   <div class="g2" style="margin-top:8px">${num('nsW','Ancho (px)',1920)}${num('nsH','Alto (px)',1080)}</div>
   <p class="note">Se crea en Input, Output y Stage con esa medida. Luego lo acomodas en cada vista.${S.ao&&aoScreen(sc.getAttribute('uid'))?' También se agrega al .xml de Resolume.':' <b style="color:#ffb703">Sin el .xml de Resolume abierto, el slice solo existirá en el .flow.</b>'}</p>
   <div class="acts"><button class="b" data-a="closeModal">Cancelar</button><button class="b pri" data-a="doNewSlice">Crear</button></div>`)}
+function createSlice(sc,name,w,h){const uid=newSliceUid(),ir={x:0,y:bottomOf('inputPath',sc),w,h},or={x:0,y:bottomOf('outputPath',sc),w,h},st=rightOfStage(sc),sr={x:st.x,y:st.y,w,h};
+  appendKid(sc,buildSlice(name,uid,ir,or,sr));const inAO=aoAddSlice(sc.getAttribute('uid'),uid,name,ir,or);return{uid,inAO}}
 function doNewSlice(){const sc=curScreen(),name=$('#nsName').value.trim()||'Slice',w=calc($('#nsW').value),h=calc($('#nsH').value);if(!(w>0&&h>0)){toast('Medidas inválidas');return}
-  closeModal();pushUndo();const uid=newSliceUid(),c=comp(),iy=bottomOf('inputPath',sc),ir={x:0,y:iy+h>c.h?0:iy,w,h},or={x:0,y:bottomOf('outputPath',sc),w,h},st=rightOfStage(sc),sr={x:st.x,y:st.y,w,h};
-  const n=buildSlice(name,uid,ir,or,sr);appendKid(sc,n);const inAO=aoAddSlice(sc.getAttribute('uid'),uid,name,ir,or);S.sel=uid;commit();toast('Slice creado'+(inAO?' (.flow + Resolume)':' (solo .flow)'))}
+  closeModal();pushUndo();const r=createSlice(sc,name,w,h);S.sel=r.uid;commit();toast('Slice creado'+(r.inAO?' (.flow + Resolume)':' (solo .flow)'))}
+/* --- varios slices de una vez --- */
+function bRow(n,w,h,q){return`<div class="brow"><input class="in" data-k="n" value="${esc(n)}" placeholder="Nombre" autocomplete="off"><input class="in" data-k="w" data-math value="${w}" inputmode="text" autocomplete="off" placeholder="Ancho"><input class="in" data-k="h" data-math value="${h}" inputmode="text" autocomplete="off" placeholder="Alto"><input class="in" data-k="q" data-math value="${q}" inputmode="text" autocomplete="off" placeholder="Cant."><button class="b" data-a="bDel" title="Quitar fila">✕</button></div>`}
+function openBatch(){const sc=curScreen();if(!sc){toast('Primero crea una screen');return}
+  modal(`<h2>Varios slices · ${esc(sc.getAttribute('name'))}</h2><p class="note">Medidas reales en px. Puedes escribir operaciones (128*4). Si la cantidad es más de 1 se numeran: Riser 1, Riser 2…</p>
+  <div class="brow bh"><span>Nombre</span><span>Ancho</span><span>Alto</span><span>Cant.</span><span></span></div><div id="bRows">${bRow('Main',1920,1080,1)}${bRow('Riser',1024,256,4)}</div>
+  <div class="acts"><button class="b" data-a="bAdd">+ Fila</button></div>
+  <label class="chk"><input type="checkbox" id="bPack" checked>Acomodar automático al terminar</label>
+  <div class="acts"><button class="b" data-a="closeModal">Cancelar</button><button class="b pri" data-a="doBatch">Crear slices</button></div>`)}
+function doBatch(){const sc=curScreen(),rows=[...document.querySelectorAll('#bRows .brow')].map(r=>{const g=k=>r.querySelector(`[data-k=${k}]`).value;return{n:g('n').trim()||'Slice',w:calc(g('w')),h:calc(g('h')),q:Math.round(calc(g('q'))||0)}}).filter(r=>r.q>0);
+  if(!rows.length){toast('Agrega al menos una fila');return}if(rows.some(r=>!(r.w>0&&r.h>0))){toast('Hay medidas inválidas');return}
+  const total=rows.reduce((a,r)=>a+r.q,0);if(total>300){toast('Máximo 300 slices de una vez');return}
+  const pk=$('#bPack').checked;closeModal();pushUndo();let ao=0;for(const r of rows)for(let i=1;i<=r.q;i++){const x=createSlice(sc,r.q>1?`${r.n} ${i}`:r.n,r.w,r.h);if(x.inAO)ao++}
+  S.sel=null;if(S.mode!=='input')setMode('input');commit();toast(total+' slices creados'+(ao?' (.flow + Resolume)':' (solo .flow)'));if(pk)openPack()}
+/* --- acomodo automático (empaquetado) del Input --- */
+function maxrects(rs,W,gap){const free=[{x:0,y:0,w:W,h:1e9}],out=[];
+  for(const r of rs){const w=r.w+gap,h=r.h+gap;let best=null;
+    for(const f of free)if(w<=f.w+1e-6&&h<=f.h+1e-6){const sy=f.y+h,sx=f.x;if(!best||sy<best.sy-1e-6||(Math.abs(sy-best.sy)<1e-6&&sx<best.sx))best={x:f.x,y:f.y,sy,sx}}
+    if(!best)return null;const p={x:best.x,y:best.y,w,h};out.push({r,x:p.x,y:p.y});
+    const nf=[];for(const f of free){if(p.x>=f.x+f.w||p.x+p.w<=f.x||p.y>=f.y+f.h||p.y+p.h<=f.y){nf.push(f);continue}
+      if(p.x>f.x)nf.push({x:f.x,y:f.y,w:p.x-f.x,h:f.h});if(p.x+p.w<f.x+f.w)nf.push({x:p.x+p.w,y:f.y,w:f.x+f.w-p.x-p.w,h:f.h});
+      if(p.y>f.y)nf.push({x:f.x,y:f.y,w:f.w,h:p.y-f.y});if(p.y+p.h<f.y+f.h)nf.push({x:f.x,y:p.y+p.h,w:f.w,h:f.y+f.h-p.y-p.h})}
+    free.length=0;for(let i=0;i<nf.length;i++){const a=nf[i];if(a.w<=0||a.h<=0)continue;let inside=false;
+      for(let j=0;j<nf.length;j++){if(i===j)continue;const b=nf[j];if(a.x>=b.x&&a.y>=b.y&&a.x+a.w<=b.x+b.w&&a.y+a.h<=b.y+b.h&&(a.x!==b.x||a.y!==b.y||a.w!==b.w||a.h!==b.h||i>j)){inside=true;break}}if(!inside)free.push(a)}}
+  let bw=0,bh=0;for(const o of out){bw=Math.max(bw,o.x+o.r.w);bh=Math.max(bh,o.y+o.r.h)}return{out,w:bw,h:bh}}
+function packBest(rs,gap,maxS){const sum=rs.reduce((a,r)=>a+r.w+gap,0),mw=Math.max(...rs.map(r=>r.w+gap)),area=rs.reduce((a,r)=>a+r.w*r.h,0);
+  const orders=[(a,b)=>b.h-a.h||b.w-a.w,(a,b)=>b.w-a.w||b.h-a.h,(a,b)=>b.w*b.h-a.w*a.h,(a,b)=>Math.max(b.w,b.h)-Math.max(a.w,a.h)];
+  const ws=new Set([mw]);const step=Math.max(1,(Math.min(sum,maxS)-mw)/160);for(let w=mw;w<=Math.min(sum,maxS)+1e-6;w+=step)ws.add(Math.round(w));ws.add(Math.min(sum,maxS));
+  const dw=[...new Set(rs.map(r=>r.w+gap))];for(const a of dw){ws.add(a);for(const b of dw)if(a+b<=maxS)ws.add(a+b)}let cum=0;for(const r of [...rs].sort((a,b)=>b.w-a.w)){cum+=r.w+gap;if(cum<=maxS)ws.add(cum)}
+  let best=null;for(const o of orders){const sorted=[...rs].sort(o);for(const W of ws){if(W<mw||W>maxS)continue;const r=maxrects(sorted,W,gap);if(!r||r.h>maxS)continue;
+    const A=r.w*r.h,score=A+(r.w+r.h)*1e-3;if(!best||score<best.score)best={...r,score,eff:area/A}}}return best}
+function openPack(){if(S.mode!=='input')setMode('input');const its=items();if(!its.length){toast('No hay slices en esta screen');return}
+  modal(`<h2>Acomodo automático</h2><p class="note">Acomoda los ${its.length} slices de <b>${esc(curScreen().getAttribute('name'))}</b> en el Input con el menor espacio posible, sin girarlos. Output, Stage y la composición no cambian.</p>
+  <div class="g2">${num('pkGap','Separación (px)',0)}${num('pkMax','Lado máximo (px)',16384)}</div>
+  <div class="acts"><button class="b" data-a="closeModal">Cancelar</button><button class="b pri" data-a="doPack">Acomodar</button></div>`)}
+function doPack(){const gap=Math.max(0,calc($('#pkGap').value)||0),maxS=calc($('#pkMax').value)||16384,its=items().filter(i=>i.ok);
+  const rs=its.map(it=>{const b=bbox(it.poly());return{it,w:b.w,h:b.h}});const r=packBest(rs,gap,maxS);if(!r){toast('No caben con ese lado máximo');return}
+  closeModal();pushUndo();for(const o of r.out)o.r.it.setRect({x:Math.round(o.x),y:Math.round(o.y),w:o.r.w,h:o.r.h});S.pack={w:Math.round(r.w),h:Math.round(r.h),eff:r.eff};S.sel=null;commit();fit();
+  toast('Acomodado en '+S.pack.w+' × '+S.pack.h+' px · '+Math.round(r.eff*100)+'% aprovechado')}
+function packComp(){if(!S.pack)return;setComp(S.pack.w,S.pack.h);toast('Composición: '+S.pack.w+' × '+S.pack.h);fit()}
 function dupSlice(){const it=selItem();if(!it||it.kind==='focal')return;const sl=it.el,sc=sl.parentNode;pushUndo();const uid=newSliceUid(),n=sl.cloneNode(true);
   n.setAttribute('uid',uid);n.setAttribute('name',it.name()+' copia');n.removeAttribute('locked');insertAfter(n,sl);
   const mv=(tag)=>{const x=mkAbs(n,tag,0);if(!x)return null;const b=bbox(x.poly());const pe=kid(n,tag),te=kid(pe,'transform'),r={x:b.x+b.w,y:b.y,w:b.w,h:b.h};
@@ -530,7 +571,10 @@ function ui(){const L=$('#left'),R=$('#right');
   h+=`<h3>${S.mode==='looks'?'Pantallas de fondo':'Screen'}</h3><select class="in" id="selScr">${screens().map((s,i)=>`<option value="${i}" ${i===S.scr?'selected':''}>${esc(s.getAttribute('name'))}${s.getAttribute('hidden')==='1'?' (oculta)':''}</option>`).join('')}</select>`;
   h+=`<h3>${S.mode==='looks'?'Focals':'Slices · '+MODES[S.mode]}</h3>`+items().map(it=>`<div class="row ${S.sel===it.uid?'on':''}" data-uid="${esc(it.uid)}"><span class="sw" style="background:${colorOf(it)}"></span><span class="n">${esc(it.name())}</span>${lockApplies()&&it.locked()?'<small>🔒</small>':''}${!lockApplies()&&S.aoMap.has(it.uid)&&S.ao?'<small title="Vinculado a Resolume">R</small>':''}</div>`).join('');
   if(S.mode==='looks')h+='<div class="acts"><button class="b" data-a="newFocal">+ Focal</button></div>';
-  else h+='<div class="acts"><button class="b" data-a="newSlice">+ Slice</button><button class="b" data-a="newScreen">+ Screen</button></div>';
+  else h+='<div class="acts"><button class="b" data-a="newSlice">+ Slice</button><button class="b" data-a="batch">+ Varios</button><button class="b" data-a="newScreen">+ Screen</button></div>'
+    +(S.mode==='input'?'<h3>Input</h3><button class="b pri" data-a="pack" style="width:100%">Acomodar automático</button>'
+    +(()=>{const its=items();if(!its.length)return'';const b=bbox(its.flatMap(i=>i.poly())),w=Math.round(b.x+b.w),hh=Math.round(b.y+b.h),c=comp();
+      return`<p class="note">Los slices ocupan <b style="color:var(--ink)">${w} × ${hh}</b> px.<br>Composición actual: ${c.w} × ${c.h}.</p>${w!==c.w||hh!==c.h?`<button class="b" data-a="fitComp" style="width:100%">Composición = ${w} × ${hh}</button>`:''}`})():'');
   L.innerHTML=h;R.innerHTML=insp();refUI();inspNums()}
 function aoBox(){if(!S.ao)return`<h3>Resolume (Advanced Output)</h3><p class="note">Abre también el .xml del preset de Advanced Output para que los cambios de Input/Output se guarden en Resolume y en StageFlow al mismo tiempo.</p><button class="b" data-a="aoOpen">Abrir .xml de Resolume</button>`;
   const c=aoCheck();return`<h3>Resolume (Advanced Output)</h3><p class="note" style="overflow-wrap:anywhere"><b style="color:var(--ink)">${esc(S.aoName)}</b><br>${c.linked} de ${c.total} slices vinculados</p>
@@ -588,8 +632,8 @@ function refUI(){const c=$('#refC');if(!c)return;const r=S.refs[S.mode];
     <div class="acts"><button class="b" data-a="refLoad">Cambiar</button><button class="b" data-a="refDel">Quitar</button></div>`
     :`<p class="note">Solo para guiarte. No se guarda en el .flow.</p><button class="b" data-a="refLoad">Cargar imagen</button>`}
 function inspNums(){const it=selItem();if(!it)return;const b=bbox(it.poly());for(const[k,v]of[['iX',b.x],['iY',b.y],['iW',b.w],['iH',b.h]]){const el=$('#'+k);if(el&&document.activeElement!==el)el.value=fmt(v)}}
-const ACT={newProj:openNew,doNew,newSlice:openNewSlice,doNewSlice,dupSlice,delSlice,newScreen,delScreen,closeModal,doSave,copyNow,copyFlow:()=>openCopy('flow'),copyAO:()=>openCopy('ao'),aoOpen:()=>$('#fFlow').click(),aoDrop:()=>{S.ao=null;S.aoName='';S.aoMap=new Map();ui();toast('Resolume .xml quitado')},newLook,dupLook,delLook,newFocal,dupFocal,delSel,refLoad:()=>$('#fImg').click(),refDel:()=>{delete S.refs[S.mode];S.refMove=false;ui();render()}};
-document.addEventListener('click',e=>{const t=e.target.closest('[data-a],[data-n],[data-al],.row');if(!t)return;if(t.dataset.a){ACT[t.dataset.a]();return}if(!S.doc)return;
+const ACT={batch:openBatch,doBatch,bAdd:()=>$('#bRows').insertAdjacentHTML('beforeend',bRow('Slice',1920,1080,1)),bDel:null,pack:openPack,doPack,packComp,fitComp:()=>{const its=items(),b=bbox(its.flatMap(i=>i.poly()));setComp(Math.round(b.x+b.w),Math.round(b.y+b.h));fit()},newProj:openNew,doNew,newSlice:openNewSlice,doNewSlice,dupSlice,delSlice,newScreen,delScreen,closeModal,doSave,copyNow,copyFlow:()=>openCopy('flow'),copyAO:()=>openCopy('ao'),aoOpen:()=>$('#fFlow').click(),aoDrop:()=>{S.ao=null;S.aoName='';S.aoMap=new Map();ui();toast('Resolume .xml quitado')},newLook,dupLook,delLook,newFocal,dupFocal,delSel,refLoad:()=>$('#fImg').click(),refDel:()=>{delete S.refs[S.mode];S.refMove=false;ui();render()}};
+document.addEventListener('click',e=>{const t=e.target.closest('[data-a],[data-n],[data-al],.row');if(!t)return;if(t.dataset.a==='bDel'){t.closest('.brow').remove();return}if(t.dataset.a){ACT[t.dataset.a]();return}if(!S.doc)return;
   if(t.dataset.a)ACT[t.dataset.a]();
   else if(t.dataset.al)align(t.dataset.al);
   else if(t.dataset.n){const[x,y]=t.dataset.n.split(',').map(Number);nudge(x,y)}
