@@ -248,16 +248,27 @@ function openSave(){if(!S.doc)return;const n=S.isNew?baseName():baseName().repla
   modal(`<h2>Guardar</h2><label class="f">Nombre<input class="in" id="svName" value="${esc(n)}" autocomplete="off"></label>
   <label class="chk"><input type="checkbox" id="svF" checked>StageFlow (.flow)</label>
   <label class="chk"><input type="checkbox" id="svA" ${S.ao?'checked':'disabled'}>Resolume Advanced Output (.xml)${S.ao?'':' — no hay .xml abierto'}</label>
-  <p class="note">${S.dl?'Se descarga un .zip con los archivos dentro (Claude no permite descargar .flow/.xml sueltos). Descomprímelo en Mis archivos.':'Se descarga cada archivo por separado.'}</p>
+  <p class="note">${S.dl?'Se descarga un .zip con los archivos dentro (Claude no permite descargar .flow/.xml sueltos). Descomprímelo en Mis archivos.':'En el siguiente paso descargas cada archivo con un toque.'}</p>
   <div class="acts"><button class="b" data-a="closeModal">Cancelar</button><button class="b pri" data-a="doSave">Guardar</button></div>`)}
+const mimeOf=n=>/\.xml$/i.test(n)?'text/xml':/\.zip$/i.test(n)?'application/zip':'application/octet-stream';
+function dlBlob(name,blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6000)}
+let SV=null;/* archivos preparados para descargar uno por uno (cada toque = una descarga, Android bloquea dos seguidas) */
 async function doSave(){const name=cleanName($('#svName').value)||'mapping',wf=$('#svF').checked,wa=$('#svA').checked&&!!S.ao;if(!wf&&!wa){toast('Elige al menos un archivo');return}
   const files=[];if(wf)files.push({name:name+'.flow',txt:serialize()});
   if(wa){S.ao.documentElement.setAttribute('name',name);files.push({name:name+'.xml',txt:serAO()})}
-  closeModal();
-  if(S.dl){const enc=new TextEncoder();try{await S.dl.save({filename:name+'.zip',data:zip(files.map(f=>({name:f.name,data:enc.encode(f.txt)})))});toast('Guardado: '+name+'.zip')}
-    catch(e){toast(e&&e.code==='declined'?'Descarga cancelada':'No se pudo descargar aquí. Usa "Copiar XML".');return}}
-  else for(const f of files){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([f.txt],{type:'application/xml'}));a.download=f.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);await new Promise(r=>setTimeout(r,400))}
-  S.isNew=false;if(wf)S.name=name+'.flow';if(wa)S.aoName=name+'.xml';S.dirty=false;ui();if(!S.dl)toast('Guardado: '+files.map(f=>f.name).join(' + '))}
+  S.isNew=false;if(wf)S.name=name+'.flow';if(wa)S.aoName=name+'.xml';S.dirty=false;ui();
+  if(S.dl){closeModal();const enc=new TextEncoder();try{await S.dl.save({filename:name+'.zip',data:zip(files.map(f=>({name:f.name,data:enc.encode(f.txt)})))});toast('Guardado: '+name+'.zip')}
+    catch(e){toast(e&&e.code==='declined'?'Descarga cancelada':'No se pudo descargar aquí. Usa "Copiar XML".')}return}
+  SV={name,files:files.map(f=>({...f,done:false}))};saveStep()}
+function saveStep(){const fs=SV.files;let share=false;try{share=!!(navigator.canShare&&navigator.canShare({files:fs.map(f=>new File([f.txt],f.name,{type:'text/plain'}))}))}catch(e){}
+  modal(`<h2>Descargar</h2><p class="note">Toca cada archivo para descargarlo. Quedan en <b>Descargas</b> de la tablet.</p>
+  ${fs.map((f,i)=>`<button class="b ${f.done?'':'pri'}" data-a="svOne" data-i="${i}" style="width:100%;margin:6px 0;height:52px;justify-content:space-between;display:flex;align-items:center"><span>${f.done?'✓ ':'⬇ '}${esc(f.name)}</span><small>${f.name.endsWith('.flow')?'StageFlow':'Resolume'}</small></button>`).join('')}
+  ${fs.length>1?`<button class="b" data-a="svZip" style="width:100%;margin:6px 0">Los dos juntos en ${esc(SV.name)}.zip</button>`:''}
+  ${share?`<button class="b" data-a="svShare" style="width:100%;margin:6px 0">Compartir (Drive, WhatsApp, correo…)</button>`:''}
+  <div class="acts"><button class="b" data-a="closeModal">Listo</button></div>`)}
+function svOne(i){const f=SV.files[i];dlBlob(f.name,new Blob([f.txt],{type:mimeOf(f.name)}));f.done=true;saveStep();toast('Descargando '+f.name)}
+function svZip(){const enc=new TextEncoder();dlBlob(SV.name+'.zip',zip(SV.files.map(f=>({name:f.name,data:enc.encode(f.txt)}))));SV.files.forEach(f=>f.done=true);saveStep()}
+async function svShare(){try{await navigator.share({files:SV.files.map(f=>new File([f.txt],f.name,{type:'text/plain'})),title:SV.name})}catch(e){if(e&&e.name!=='AbortError')toast('No se pudo compartir')}}
 function openCopy(which){const ao=which==='ao'&&S.ao;modal(`<h2>Copiar XML</h2>
   ${S.ao?`<div class="acts" style="margin:0 0 8px"><button class="b ${ao?'':'on'}" data-a="copyFlow">.flow</button><button class="b ${ao?'on':''}" data-a="copyAO">Resolume .xml</button></div>`:''}
   <textarea id="xmlTxt" class="in" readonly style="height:42vh;font:12px/1.35 ui-monospace,monospace;padding:8px;white-space:pre">${esc(ao?serAO():serialize())}</textarea>
@@ -725,8 +736,8 @@ function refUI(){const c=$('#refC');if(!c)return;const r=S.refs[S.mode];
     <div class="acts"><button class="b" data-a="refLoad">Cambiar</button><button class="b" data-a="refDel">Quitar</button></div>`
     :`<p class="note">Solo para guiarte. No se guarda en el .flow.</p><button class="b" data-a="refLoad">Cargar imagen</button>`}
 function inspNums(){const it=selItem();if(!it)return;const b=bbox(it.poly());for(const[k,v]of[['iX',b.x],['iY',b.y],['iW',b.w],['iH',b.h]]){const el=$('#'+k);if(el&&document.activeElement!==el)el.value=fmt(v)}}
-const ACT={setRef,clearRef,ctxRef:()=>{closeCtx();setRef()},delMany,selAll:selectAll,ctxFit:()=>{closeCtx();fit()},ctxZoom:()=>{closeCtx();const g=selItems();if(g.length)fitBox(bbox(g.flatMap(i=>i.poly())))},ctxLock:()=>{closeCtx();const its=selItems();pushUndo();const lock=!its[0].locked();for(const i of its)lock?i.el.setAttribute('locked','1'):i.el.removeAttribute('locked');commit()},help:openHelp,batch:openBatch,doBatch,bAdd:()=>$('#bRows').insertAdjacentHTML('beforeend',bRow('Slice',1920,1080,1)),bDel:null,pack:openPack,doPack,packComp,fitComp:()=>{const its=items(),b=bbox(its.flatMap(i=>i.poly()));setComp(Math.round(b.x+b.w),Math.round(b.y+b.h));fit()},newProj:openNew,doNew,newSlice:openNewSlice,doNewSlice,dupSlice,delSlice,newScreen,delScreen,closeModal,doSave,copyNow,copyFlow:()=>openCopy('flow'),copyAO:()=>openCopy('ao'),aoOpen:()=>$('#fFlow').click(),aoDrop:()=>{S.ao=null;S.aoName='';S.aoMap=new Map();ui();toast('Resolume .xml quitado')},newLook,dupLook,delLook,newFocal,dupFocal,delSel,refLoad:()=>$('#fImg').click(),refDel:()=>{delete S.refs[S.mode];S.refMove=false;ui();render()}};
-document.addEventListener('click',e=>{const t=e.target.closest('[data-a],[data-n],[data-al],[data-ga],.row');if(!t)return;if(t.dataset.a==='bDel'){t.closest('.brow').remove();return}if(t.dataset.a){if(t.closest('#ctx'))closeCtx();ACT[t.dataset.a]();return}if(!S.doc)return;
+const ACT={svZip,svShare,setRef,clearRef,ctxRef:()=>{closeCtx();setRef()},delMany,selAll:selectAll,ctxFit:()=>{closeCtx();fit()},ctxZoom:()=>{closeCtx();const g=selItems();if(g.length)fitBox(bbox(g.flatMap(i=>i.poly())))},ctxLock:()=>{closeCtx();const its=selItems();pushUndo();const lock=!its[0].locked();for(const i of its)lock?i.el.setAttribute('locked','1'):i.el.removeAttribute('locked');commit()},help:openHelp,batch:openBatch,doBatch,bAdd:()=>$('#bRows').insertAdjacentHTML('beforeend',bRow('Slice',1920,1080,1)),bDel:null,pack:openPack,doPack,packComp,fitComp:()=>{const its=items(),b=bbox(its.flatMap(i=>i.poly()));setComp(Math.round(b.x+b.w),Math.round(b.y+b.h));fit()},newProj:openNew,doNew,newSlice:openNewSlice,doNewSlice,dupSlice,delSlice,newScreen,delScreen,closeModal,doSave,copyNow,copyFlow:()=>openCopy('flow'),copyAO:()=>openCopy('ao'),aoOpen:()=>$('#fFlow').click(),aoDrop:()=>{S.ao=null;S.aoName='';S.aoMap=new Map();ui();toast('Resolume .xml quitado')},newLook,dupLook,delLook,newFocal,dupFocal,delSel,refLoad:()=>$('#fImg').click(),refDel:()=>{delete S.refs[S.mode];S.refMove=false;ui();render()}};
+document.addEventListener('click',e=>{const t=e.target.closest('[data-a],[data-n],[data-al],[data-ga],.row');if(!t)return;if(t.dataset.a==='bDel'){t.closest('.brow').remove();return}if(t.dataset.a==='svOne'){svOne(+t.dataset.i);return}if(t.dataset.a){if(t.closest('#ctx'))closeCtx();ACT[t.dataset.a]();return}if(!S.doc)return;
   if(t.dataset.a)ACT[t.dataset.a]();
   else if(t.dataset.al)align(t.dataset.al);
   else if(t.dataset.ga)groupAlign(t.dataset.ga);
